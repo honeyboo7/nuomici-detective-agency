@@ -1,6 +1,9 @@
 // Mouse and keyboard: click either picture, buttons, atlas tiles, shortcuts.
 import { PANEL } from './config.js';
-import { clickAt, useHint, startScene, burst, startEcho, endEcho, accuse } from './state.js';
+import {
+  clickAt, useHint, startScene, burst, startEcho, endEcho, accuse,
+  openAccusation, backToHunt,
+} from './state.js';
 import { playFind, playMiss, playClear, playHint } from './sound.js';
 
 export function panelLocal(x, y) {
@@ -20,6 +23,8 @@ export function handleAction(game, id) {
   else if (id === 'pause') game.paused = !game.paused;
   else if (id === 'difficulty') { game.difficulty = (game.difficulty + 1) % 3; startScene(game, game.sceneIndex); }
   else if (id.startsWith('scene:')) startScene(game, Number(id.slice(6)));
+  else if (id === 'accuse-now') openAccusation(game);
+  else if (id === 'back-to-hunt') backToHunt(game);
   else if (id.startsWith('accuse:')) {
     const r = accuse(game, Number(id.slice(7)));
     if (r === 'closed') { playClear(); burst(game, 640, 330, '#ffc857'); }

@@ -6,7 +6,10 @@ import { VIEW, PANEL, CRYSTAL_X, COLORS, DIFFICULTIES, formatTime, TOTAL_DIFFS }
 import { WORLDS, sceneName } from './worlds.js';
 import { rightVariant } from './scene-gen.js';
 import { drawShape, drawStar } from './shapes.js';
-import { foundCount, remainingCount, clearedScenes, echoActive } from './state.js';
+import {
+  foundCount, remainingCount, clearedScenes, echoActive,
+  ACCUSE_UNLOCK_CLUES, earlyBonusFor, accusationReady,
+} from './state.js';
 import { CASES, caseOfScene, caseNumber, culpritIndex, suspectMatches } from './cases.js';
 import { mulberry32 } from './random.js';
 
@@ -189,7 +192,7 @@ function drawHud(ctx, game) {
   ctx.fillStyle = grad; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   drawShape(ctx, 'mochi', 52, 48, 56, '#ffd9e8');
   text(ctx, 'MOCHI DETECTIVE AGENCY', 92, 30, 32, COLORS.ink);
-  text(ctx, 'Who Ate the Cake? Spot 504 clues. Build the case. Name the culprit.', 94, 58, 17, COLORS.deepPink, 'left', 800);
+  text(ctx, 'Blink clues. Accuse early. Name the culprit.', 94, 58, 19, COLORS.deepPink, 'left', 800);
   let x = 92;
   for (const label of ['72 SCENES', `${TOTAL_DIFFS} CLUES`, '6 CASES', '3 SUSPECTS']) {
     x += chip(ctx, x, 74, label, '#ffffff') + 8;
@@ -229,10 +232,11 @@ function drawBottom(ctx, game) {
     if (i < found) drawStar(ctx, 56 + i * 34, 684, 7, '#ffffff');
   }
   text(ctx, `mistakes ${game.mistakes}`, 420, 684, 16, 'rgba(255,255,255,.7)', 'right', 700);
+  drawSuspectRail(ctx, game);
   if (game.message && game.elapsed < game.messageUntil) {
-    text(ctx, game.message, 868, 606, game.message.length > 46 ? 16.5 : 20, COLORS.deepPink, 'center');
+    text(ctx, game.message, 868, 700, game.message.length > 46 ? 15 : 17, COLORS.deepPink, 'center');
   } else {
-    text(ctx, `CASE ${caseNumber(game.sceneIndex)} · ${caseOfScene(game.sceneIndex).title.toUpperCase()} — click a clue in either picture`, 868, 606, 16.5, '#8a6d8f', 'center', 700);
+    text(ctx, 'Hold E replay · H witness tip · M lens · A case files · ←/→ scene', 872, 700, 15, '#b08bb4', 'center', 600);
   }
   const echoReady = game.elapsed >= game.echoCooldownUntil;
   button(ctx, game, 'echo', 486, 632, 150, echoActive(game) ? 'REPLAY ON' : echoReady ? 'REPLAY · HOLD' : `REPLAY ${Math.ceil(game.echoCooldownUntil - game.elapsed)}s`, echoActive(game) ? COLORS.deepPink : '#ffd3e4', echoActive(game) ? '#ffffff' : COLORS.ink);
@@ -242,7 +246,40 @@ function drawBottom(ctx, game) {
   button(ctx, game, 'prev', 1084, 632, 52, '‹');
   button(ctx, game, 'next', 1144, 632, 52, '›');
   button(ctx, game, 'difficulty', 1196, 632, 58, `LV${game.difficulty + 1}`, '#ffe3ee');
-  text(ctx, 'Hold E replay · H witness tip · M lens · A case files · ←/→ scene', 872, 700, 15, '#b08bb4', 'center', 600);
+}
+
+// Live suspect rail: the three suspects stay on screen while searching,
+// their match counts rising with every pinned clue, so the decision to
+// accuse early is always visible. The button prices the gamble.
+function drawSuspectRail(ctx, game) {
+  const caseFile = caseOfScene(game.sceneIndex);
+  const matches = suspectMatches(game.sceneIndex, game.evidence);
+  const found = foundCount(game);
+  caseFile.suspects.forEach((suspect, i) => {
+    const x = 486 + i * 176, y = 588, w = 166, h = 40;
+    const ruledOut = game.wrongSet.includes(i);
+    const leading = matches[i] > 0 && matches[i] === Math.max(...matches);
+    rrect(ctx, x, y, w, h, 14, ruledOut ? '#e8dde9' : leading ? '#ffe3ee' : '#ffffff');
+    if (leading && !ruledOut) {
+      ctx.strokeStyle = COLORS.deepPink; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 13); ctx.stroke();
+    }
+    drawShape(ctx, suspect.kind, x + 26, y + 19, 30, suspect.color.hex, suspect.mark);
+    text(ctx, suspect.name.split(' ')[0], x + 50, y + 14, 16, ruledOut ? '#a58aa8' : COLORS.ink);
+    text(ctx, ruledOut ? 'RULED OUT' : `matches ${matches[i]}`, x + 50, y + 30, 13.5,
+      ruledOut ? '#c04a6d' : leading ? COLORS.deepPink : '#8a6d8f', 'left', 800);
+  });
+  const ready = accusationReady(game);
+  const lockedByWrongCall = found >= ACCUSE_UNLOCK_CLUES && found < game.accuseLockedUntilClues;
+  const label = ready
+    ? `ACCUSE NOW +${earlyBonusFor(found)}`
+    : lockedByWrongCall
+      ? 'PIN 1 MORE CLUE'
+      : `ACCUSE AT ${ACCUSE_UNLOCK_CLUES}/7`;
+  const bx = 1022, by = 588, bw = 232, bh = 40;
+  rrect(ctx, bx, by, bw, bh, 20, ready ? COLORS.deepPink : '#e8dde9');
+  text(ctx, label, bx + bw / 2, by + 21, 18, ready ? '#ffffff' : '#a58aa8', 'center');
+  if (ready) game.buttons.push({ id: 'accuse-now', x: bx, y: by, w: bw, h: bh });
 }
 
 function drawMagnifier(ctx, game) {
@@ -337,8 +374,10 @@ function drawAccuse(ctx, game) {
   const closed = game.phase === 'verdict';
   ctx.fillStyle = 'rgba(58,36,64,.45)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
   rrect(ctx, 70, 70, 1140, 592, 26, '#fff6f1');
-  text(ctx, closed ? 'VERDICT' : 'NAME THE CULPRIT', 640, 112, 38, COLORS.ink, 'center');
-  text(ctx, `Case ${caseNumber(game.sceneIndex)} · ${caseFile.title} — 7/7 clues found · time bonus +${game.clearBonus}`,
+  text(ctx, closed ? 'VERDICT' : game.earlyAccusation ? 'ACCUSE EARLY?' : 'NAME THE CULPRIT', 640, 112, 38, COLORS.ink, 'center');
+  text(ctx, closed || !game.earlyAccusation
+    ? `Case ${caseNumber(game.sceneIndex)} · ${caseFile.title} — ${game.evidence.length}/7 clues found · time bonus +${game.clearBonus}`
+    : `Case ${caseNumber(game.sceneIndex)} · ${caseFile.title} — ${game.evidence.length}/7 clues · right now pays +${earlyBonusFor(game.evidence.length)}, wrong costs −150`,
     640, 146, 18, COLORS.deepPink, 'center', 700);
   // evidence board, left: the seven cards the player actually found
   rrect(ctx, 100, 172, 470, 360, 18, '#3a2440');
@@ -391,10 +430,13 @@ function drawAccuse(ctx, game) {
     else text(ctx, 'CLEARED', x + w / 2, y + h - 38, 17, '#a58bb0', 'center', 700);
   });
   if (!closed) {
-    const hint = game.wrongAccusations
-      ? 'WRONG SUSPECT — match the evidence cards to the trait chips, then accuse again'
-      : 'Match the evidence cards to each suspect\'s traits — who fits all seven?';
-    text(ctx, hint, 640, 572, 19, game.wrongAccusations ? '#d63a5f' : '#8a6d8f', 'center', 700);
+    const hint = game.earlyAccusation
+      ? 'Call it now for the early bonus, or keep searching for certainty'
+      : game.wrongAccusations
+        ? 'WRONG SUSPECT — match the evidence cards to the trait chips, then accuse again'
+        : 'Match the evidence cards to each suspect\'s traits — who fits all seven?';
+    text(ctx, hint, game.earlyAccusation ? 560 : 640, 572, 19, game.wrongAccusations ? '#d63a5f' : '#8a6d8f', 'center', 700);
+    if (game.earlyAccusation) button(ctx, game, 'back-to-hunt', 950, 550, 220, 'KEEP SEARCHING', '#ffe3ee');
   } else {
     const culprit = caseFile.suspects[culpritIndex(game.sceneIndex)];
     for (let i = 0; i < 3; i++) drawStar(ctx, 592 + i * 48, 562, 18, i < game.stars ? COLORS.gold : '#e5d8ec');

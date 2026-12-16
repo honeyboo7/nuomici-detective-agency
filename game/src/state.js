@@ -16,6 +16,18 @@ const SAVE_KEY = 'mochi-detective-agency';
 const CHAIN_WINDOW_SECONDS = 9;
 const MISS_TIME_PENALTY = 5;
 const WRONG_ACCUSATION_PENALTY = 100;
+// Early accusation: from four clues the detective may call the culprit
+// before the board is full. Being right early pays for every clue left
+// unfound; being wrong rules that suspect out, costs more than a late
+// wrong charge, breaks the chain, and locks the next accusation until
+// one more clue is pinned — so it is a judgement, not a free guess.
+export const ACCUSE_UNLOCK_CLUES = 4;
+const EARLY_BONUS_BASE = 200;
+const EARLY_BONUS_PER_CLUE = 120;
+const EARLY_WRONG_PENALTY = 150;
+
+export const earlyBonusFor = (found) =>
+  EARLY_BONUS_BASE + Math.max(0, 7 - found) * EARLY_BONUS_PER_CLUE;
 const REPLAY_MAX_SECONDS = 2;
 const REPLAY_COOLDOWN_SECONDS = 7;
 
@@ -63,6 +75,8 @@ function freshSceneState(difficulty) {
     stars: 0,
     wrongAccusations: 0,
     wrongSet: [],
+    earlyAccusation: false,
+    accuseLockedUntilClues: 0,
   };
 }
 
@@ -179,9 +193,35 @@ function closeHunt(game) {
 
 export const clearScene = closeHunt;
 
-// Charge one suspect. Correct: verdict stamp, bonus scaled down by
-// earlier wrong charges, progress saved. Wrong: points off, suspect
-// ruled out, accuse again from the same evidence board.
+// Open the accusation board early, once enough clues are pinned and
+// no wrong-charge lock is running. The hunt clock pauses while the
+// detective decides; backing out costs nothing.
+export function openAccusation(game) {
+  if (game.phase !== 'hunt' || !game.playing || game.failed) return false;
+  if (game.evidence.length < ACCUSE_UNLOCK_CLUES) return false;
+  if (game.evidence.length < game.accuseLockedUntilClues) return false;
+  game.phase = 'accuse';
+  game.earlyAccusation = game.evidence.length < 7;
+  game.playing = false;
+  return true;
+}
+
+export function backToHunt(game) {
+  if (game.phase !== 'accuse' || !game.earlyAccusation) return false;
+  game.phase = 'hunt';
+  game.playing = true;
+  return true;
+}
+
+export const accusationReady = (game) =>
+  game.phase === 'hunt' &&
+  game.evidence.length >= ACCUSE_UNLOCK_CLUES &&
+  game.evidence.length >= game.accuseLockedUntilClues;
+
+// Charge one suspect. Correct: verdict stamp and bonus (an early call
+// pays for the clues left unfound), progress saved. Wrong late: points
+// off and accuse again. Wrong early: heavier penalty, chain broken,
+// suspect ruled out, back to searching until one more clue is pinned.
 export function accuse(game, suspectIdx) {
   if (game.phase !== 'accuse' || game.wrongSet.includes(suspectIdx)) return 'again';
   game.accused = suspectIdx;
@@ -189,14 +229,33 @@ export function accuse(game, suspectIdx) {
     game.wrongAccusations += 1;
     game.mistakes += 1;
     game.wrongSet.push(suspectIdx);
-    spendScore(game, WRONG_ACCUSATION_PENALTY);
-    const stillStanding = 3 - game.wrongSet.length;
-    say(game, `WRONG SUSPECT −100 — ${stillStanding} still standing, check the board`, 2.2);
+    if (game.earlyAccusation) {
+      spendScore(game, EARLY_WRONG_PENALTY);
+      game.streak = 0;
+      game.accuseLockedUntilClues = game.evidence.length + 1;
+      game.phase = 'hunt';
+      game.playing = true;
+      say(game, 'WRONG CALL −150 — ruled out. Pin one more clue to accuse again', 2.6);
+    } else {
+      spendScore(game, WRONG_ACCUSATION_PENALTY);
+      const stillStanding = 3 - game.wrongSet.length;
+      say(game, `WRONG SUSPECT −100 — ${stillStanding} still standing, check the board`, 2.2);
+    }
     return 'wrong';
   }
   game.phase = 'verdict';
   game.verdict = 'closed';
-  game.verdictBonus = Math.max(100, 300 - game.wrongAccusations * 100);
+  if (game.earlyAccusation) {
+    game.clearBonus = Math.ceil(game.timeLeft) * SCORE.timeBonusPerSecond;
+    game.score += game.clearBonus;
+    game.stars = game.mistakes === 0 ? 3 : game.mistakes <= 2 ? 2 : 1;
+    game.verdictBonus = Math.max(
+      100,
+      earlyBonusFor(game.evidence.length) - game.wrongAccusations * 100,
+    );
+  } else {
+    game.verdictBonus = Math.max(100, 300 - game.wrongAccusations * 100);
+  }
   game.score += game.verdictBonus;
   const previous = game.progress[game.sceneIndex];
   if (!previous || game.stars > previous.stars) {

@@ -346,9 +346,9 @@ function drawAccuse(ctx, game) {
   if (closed) {
     ctx.save();
     ctx.translate(335, 352); ctx.rotate(-0.22);
-    ctx.strokeStyle = 'rgba(214,58,95,.55)'; ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(214,58,95,.4)'; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.roundRect(-168, -40, 336, 80, 12); ctx.stroke();
-    text(ctx, 'CASE CLOSED', 0, 2, 44, 'rgba(214,58,95,.5)', 'center');
+    text(ctx, 'CASE CLOSED', 0, 2, 44, 'rgba(214,58,95,.38)', 'center');
     ctx.restore();
   }
   game.evidence.forEach((card, i) => {

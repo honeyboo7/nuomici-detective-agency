@@ -1,244 +1,349 @@
-// The cast: sixteen little vector critters and props, drawn from code so
-// every scene is a real render and a difference is a real mutation of one.
-function circle(ctx, x, y, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
-function ellipse(ctx, x, y, rx, ry, fill) { ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
-function rrect(ctx, x, y, w, h, r, fill) {
-  ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
+// Suspect portraits and scene props for the Mochi Detective Agency.
+// Everything is drawn from code at render time: a scene difference is a
+// real mutation (recolour, vanish, accessory, grow, shrink, pattern) of
+// one of these little vector critters, never a swapped image.
+//
+// The painter below works in unit space: each portrait function receives
+// a pen whose coordinates are already scaled by the requested size, so
+// the drawing code reads as proportions of the character instead of
+// pixel arithmetic repeated on every line.
+
+const INK = '#3a2440';
+const PAPER = '#fff6f1';
+const BERRY = '#e84e86';
+const GOLD = '#ffc857';
+const BLUSH = 'rgba(255,127,174,.75)';
+
+// A pen bound to one character: origin at its centre, unit = its size.
+function makePen(ctx, cx, cy, size, mainColour) {
+  const X = (u) => cx + u * size;
+  const Y = (u) => cy + u * size;
+  const pen = {
+    ctx,
+    colour: mainColour,
+    // Escape hatch for the two portraits that need a rotated frame
+    // (planet ring, telescope barrel): centre and size in pixels.
+    centre: { x: cx, y: cy },
+    size,
+    // Filled circle / ellipse in unit coordinates.
+    dot(u, v, r, fill = mainColour) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(X(u), Y(v), r * size, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    oval(u, v, rx, ry, fill = mainColour) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.ellipse(X(u), Y(v), rx * size, ry * size, 0, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    // Rounded rectangle given by its top-left corner and extent.
+    box(u, v, w, h, radius, fill = mainColour) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.roundRect(X(u), Y(v), w * size, h * size, radius * size);
+      ctx.fill();
+    },
+    // Triangle from three unit-space points.
+    wedge(points, fill = mainColour) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      points.forEach(([u, v], i) => (i ? ctx.lineTo(X(u), Y(v)) : ctx.moveTo(X(u), Y(v))));
+      ctx.closePath();
+      ctx.fill();
+    },
+    // Open polyline with round caps; width is in unit space too.
+    stroke(points, width, colour) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = Math.max(1.6, width * size);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      points.forEach(([u, v], i) => (i ? ctx.lineTo(X(u), Y(v)) : ctx.moveTo(X(u), Y(v))));
+      ctx.stroke();
+    },
+    // Quadratic curve through a control point.
+    curve(from, control, to, width, colour) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = Math.max(1.6, width * size);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(X(from[0]), Y(from[1]));
+      ctx.quadraticCurveTo(X(control[0]), Y(control[1]), X(to[0]), Y(to[1]));
+      ctx.stroke();
+    },
+    // Half-ellipse dome (mushroom cap, shell fan).
+    dome(u, v, rx, ry, fill = mainColour) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.ellipse(X(u), Y(v), rx * size, ry * size, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+    },
+    // The shared sleepy-cute face, scaled by `k` relative to the body.
+    face(v = 0, k = 1) {
+      pen.dot(-0.16 * k, v - 0.04 * k, 0.045 * k, INK);
+      pen.dot(0.16 * k, v - 0.04 * k, 0.045 * k, INK);
+      pen.oval(-0.3 * k, v + 0.1 * k, 0.11 * k, 0.07 * k, BLUSH);
+      pen.oval(0.3 * k, v + 0.1 * k, 0.11 * k, 0.07 * k, BLUSH);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = Math.max(1.4, 0.035 * k * size);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(X(0), Y(v + 0.06 * k), 0.11 * k * size, 0.25, Math.PI - 0.25);
+      ctx.stroke();
+    },
+    star(u, v, r, fill = GOLD) {
+      drawStar(ctx, X(u), Y(v), r * size, fill);
+    },
+  };
+  return pen;
 }
-function tri(ctx, x1, y1, x2, y2, x3, y3, fill) {
-  ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath(); ctx.fill();
-}
-function starPath(ctx, x, y, r, rot = -Math.PI / 2) {
+
+export function drawStar(ctx, x, y, r, fill) {
+  ctx.fillStyle = fill;
   ctx.beginPath();
   for (let i = 0; i < 10; i++) {
-    const rad = i % 2 ? r * 0.46 : r, a = rot + (i * Math.PI) / 5;
-    const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
-    i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const radius = i % 2 ? r * 0.46 : r;
+    const px = x + Math.cos(angle) * radius;
+    const py = y + Math.sin(angle) * radius;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
   }
   ctx.closePath();
+  ctx.fill();
 }
-export function drawStar(ctx, x, y, r, fill) { ctx.fillStyle = fill; starPath(ctx, x, y, r); ctx.fill(); }
-function face(ctx, x, y, s) {
-  circle(ctx, x - s * 0.16, y - s * 0.04, s * 0.045, '#3a2440');
-  circle(ctx, x + s * 0.16, y - s * 0.04, s * 0.045, '#3a2440');
-  ellipse(ctx, x - s * 0.3, y + s * 0.1, s * 0.11, s * 0.07, 'rgba(255,127,174,.75)');
-  ellipse(ctx, x + s * 0.3, y + s * 0.1, s * 0.11, s * 0.07, 'rgba(255,127,174,.75)');
-  ctx.strokeStyle = '#3a2440'; ctx.lineWidth = Math.max(1.4, s * 0.035); ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(x, y + s * 0.06, s * 0.11, 0.25, Math.PI - 0.25); ctx.stroke();
-}
-const DRAW = {
-  mochi(ctx, x, y, s, c) {
-    ellipse(ctx, x, y + s * 0.08, s * 0.52, s * 0.46, c);
-    ellipse(ctx, x - s * 0.18, y - s * 0.22, s * 0.2, s * 0.12, 'rgba(255,255,255,.65)');
-    face(ctx, x, y + s * 0.02, s);
+
+// One portrait painter per kind. Proportions match the agency's case
+// files, so suspects look the same on the board as in the scene.
+const PORTRAITS = {
+  mochi(p) {
+    p.oval(0, 0.08, 0.52, 0.46);
+    p.oval(-0.18, -0.22, 0.2, 0.12, 'rgba(255,255,255,.65)');
+    p.face(0.02);
   },
-  cat(ctx, x, y, s, c) {
-    tri(ctx, x - s * 0.42, y - s * 0.18, x - s * 0.34, y - s * 0.58, x - s * 0.08, y - s * 0.36, c);
-    tri(ctx, x + s * 0.42, y - s * 0.18, x + s * 0.34, y - s * 0.58, x + s * 0.08, y - s * 0.36, c);
-    circle(ctx, x, y, s * 0.46, c);
-    tri(ctx, x - s * 0.34, y - s * 0.3, x - s * 0.3, y - s * 0.5, x - s * 0.16, y - s * 0.34, '#ffb3c9');
-    tri(ctx, x + s * 0.34, y - s * 0.3, x + s * 0.3, y - s * 0.5, x + s * 0.16, y - s * 0.34, '#ffb3c9');
-    face(ctx, x, y + s * 0.04, s * 0.92);
+  cat(p) {
+    for (const side of [-1, 1]) {
+      p.wedge([[side * 0.42, -0.18], [side * 0.34, -0.58], [side * 0.08, -0.36]]);
+    }
+    p.dot(0, 0, 0.46);
+    for (const side of [-1, 1]) {
+      p.wedge([[side * 0.34, -0.3], [side * 0.3, -0.5], [side * 0.16, -0.34]], '#ffb3c9');
+    }
+    p.face(0.04, 0.92);
   },
-  lantern(ctx, x, y, s, c) {
-    ctx.strokeStyle = 'rgba(58,36,64,.55)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x, y - s * 0.72); ctx.lineTo(x, y - s * 0.42); ctx.stroke();
-    ellipse(ctx, x, y, s * 0.42, s * 0.5, c);
-    ellipse(ctx, x, y, s * 0.24, s * 0.5, 'rgba(255,255,255,.35)');
-    rrect(ctx, x - s * 0.2, y - s * 0.56, s * 0.4, s * 0.13, 3, '#3a2440');
-    rrect(ctx, x - s * 0.2, y + s * 0.44, s * 0.4, s * 0.13, 3, '#3a2440');
-    ctx.strokeStyle = '#e84e86'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(x, y + s * 0.57); ctx.lineTo(x, y + s * 0.78); ctx.stroke();
+  lantern(p) {
+    p.stroke([[0, -0.72], [0, -0.42]], 0.035, 'rgba(58,36,64,.55)');
+    p.oval(0, 0, 0.42, 0.5);
+    p.oval(0, 0, 0.24, 0.5, 'rgba(255,255,255,.35)');
+    p.box(-0.2, -0.56, 0.4, 0.13, 0.05, INK);
+    p.box(-0.2, 0.44, 0.4, 0.13, 0.05, INK);
+    p.stroke([[0, 0.57], [0, 0.78]], 0.05, BERRY);
   },
-  tree(ctx, x, y, s, c) {
-    rrect(ctx, x - s * 0.07, y + s * 0.05, s * 0.14, s * 0.55, 4, '#8a5a44');
-    circle(ctx, x - s * 0.3, y - s * 0.12, s * 0.34, c);
-    circle(ctx, x + s * 0.3, y - s * 0.12, s * 0.34, c);
-    circle(ctx, x, y - s * 0.42, s * 0.4, c);
-    circle(ctx, x - s * 0.14, y - s * 0.5, s * 0.07, 'rgba(255,255,255,.8)');
-    circle(ctx, x + s * 0.24, y - s * 0.2, s * 0.06, 'rgba(255,255,255,.8)');
-    circle(ctx, x - s * 0.34, y - s * 0.05, s * 0.06, '#e84e86');
+  tree(p) {
+    p.box(-0.07, 0.05, 0.14, 0.55, 0.06, '#8a5a44');
+    p.dot(-0.3, -0.12, 0.34);
+    p.dot(0.3, -0.12, 0.34);
+    p.dot(0, -0.42, 0.4);
+    p.dot(-0.14, -0.5, 0.07, 'rgba(255,255,255,.8)');
+    p.dot(0.24, -0.2, 0.06, 'rgba(255,255,255,.8)');
+    p.dot(-0.34, -0.05, 0.06, BERRY);
   },
-  pine(ctx, x, y, s, c) {
-    rrect(ctx, x - s * 0.07, y + s * 0.32, s * 0.14, s * 0.3, 4, '#8a5a44');
-    tri(ctx, x - s * 0.52, y + s * 0.4, x + s * 0.52, y + s * 0.4, x, y - s * 0.15, c);
-    tri(ctx, x - s * 0.42, y + s * 0.05, x + s * 0.42, y + s * 0.05, x, y - s * 0.45, c);
-    tri(ctx, x - s * 0.3, y - s * 0.28, x + s * 0.3, y - s * 0.28, x, y - s * 0.75, c);
-    ellipse(ctx, x, y - s * 0.68, s * 0.14, s * 0.07, '#ffffff');
-    circle(ctx, x - s * 0.2, y + s * 0.12, s * 0.06, '#ffc857');
-    circle(ctx, x + s * 0.22, y - s * 0.08, s * 0.06, '#ff7fae');
+  pine(p) {
+    p.box(-0.07, 0.32, 0.14, 0.3, 0.06, '#8a5a44');
+    const tiers = [
+      [0.52, 0.4, -0.15],
+      [0.42, 0.05, -0.45],
+      [0.3, -0.28, -0.75],
+    ];
+    for (const [half, base, tip] of tiers) {
+      p.wedge([[-half, base], [half, base], [0, tip]]);
+    }
+    p.oval(0, -0.68, 0.14, 0.07, '#ffffff');
+    p.dot(-0.2, 0.12, 0.06, GOLD);
+    p.dot(0.22, -0.08, 0.06, '#ff7fae');
   },
-  flower(ctx, x, y, s, c) {
-    ctx.strokeStyle = '#5da86e'; ctx.lineWidth = Math.max(2, s * 0.07); ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x, y + s * 0.62); ctx.quadraticCurveTo(x + s * 0.08, y + s * 0.2, x, y); ctx.stroke();
-    ellipse(ctx, x + s * 0.18, y + s * 0.34, s * 0.18, s * 0.09, '#7fc98a');
+  flower(p) {
+    p.curve([0, 0.62], [0.08, 0.2], [0, 0], 0.07, '#5da86e');
+    p.oval(0.18, 0.34, 0.18, 0.09, '#7fc98a');
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
-      ellipse(ctx, x + Math.cos(a) * s * 0.27, y - s * 0.18 + Math.sin(a) * s * 0.27, s * 0.2, s * 0.15, c);
+      p.oval(Math.cos(a) * 0.27, -0.18 + Math.sin(a) * 0.27, 0.2, 0.15);
     }
-    circle(ctx, x, y - s * 0.18, s * 0.17, '#ffd166');
+    p.dot(0, -0.18, 0.17, '#ffd166');
   },
-  mushroom(ctx, x, y, s, c) {
-    rrect(ctx, x - s * 0.2, y - s * 0.02, s * 0.4, s * 0.55, s * 0.16, '#fff6f1');
-    ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y - s * 0.02, s * 0.56, s * 0.44, 0, Math.PI, 0); ctx.fill();
-    circle(ctx, x - s * 0.24, y - s * 0.26, s * 0.1, 'rgba(255,255,255,.9)');
-    circle(ctx, x + s * 0.18, y - s * 0.36, s * 0.08, 'rgba(255,255,255,.9)');
-    circle(ctx, x + s * 0.34, y - s * 0.14, s * 0.07, 'rgba(255,255,255,.9)');
-    face(ctx, x, y + s * 0.22, s * 0.7);
+  mushroom(p) {
+    p.box(-0.2, -0.02, 0.4, 0.55, 0.16, PAPER);
+    p.dome(0, -0.02, 0.56, 0.44);
+    const spots = [[-0.24, -0.26, 0.1], [0.18, -0.36, 0.08], [0.34, -0.14, 0.07]];
+    for (const [u, v, r] of spots) p.dot(u, v, r, 'rgba(255,255,255,.9)');
+    p.face(0.22, 0.7);
   },
-  balloon(ctx, x, y, s, c) {
-    ctx.strokeStyle = 'rgba(58,36,64,.6)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x, y + s * 0.42);
-    ctx.quadraticCurveTo(x - s * 0.16, y + s * 0.66, x + s * 0.05, y + s * 0.9); ctx.stroke();
-    ellipse(ctx, x, y - s * 0.08, s * 0.42, s * 0.52, c);
-    ellipse(ctx, x - s * 0.16, y - s * 0.3, s * 0.13, s * 0.2, 'rgba(255,255,255,.6)');
-    tri(ctx, x - s * 0.09, y + s * 0.42, x + s * 0.09, y + s * 0.42, x, y + s * 0.56, c);
+  balloon(p) {
+    p.curve([0, 0.42], [-0.16, 0.66], [0.05, 0.9], 0.035, 'rgba(58,36,64,.6)');
+    p.oval(0, -0.08, 0.42, 0.52);
+    p.oval(-0.16, -0.3, 0.13, 0.2, 'rgba(255,255,255,.6)');
+    p.wedge([[-0.09, 0.42], [0.09, 0.42], [0, 0.56]]);
   },
-  gift(ctx, x, y, s, c) {
-    rrect(ctx, x - s * 0.44, y - s * 0.08, s * 0.88, s * 0.62, 5, c);
-    rrect(ctx, x - s * 0.5, y - s * 0.3, s, s * 0.26, 5, c);
-    rrect(ctx, x - s * 0.09, y - s * 0.3, s * 0.18, s * 0.84, 3, '#fff6f1');
-    ellipse(ctx, x - s * 0.2, y - s * 0.44, s * 0.2, s * 0.12, '#e84e86');
-    ellipse(ctx, x + s * 0.2, y - s * 0.44, s * 0.2, s * 0.12, '#e84e86');
+  gift(p) {
+    p.box(-0.44, -0.08, 0.88, 0.62, 0.08);
+    p.box(-0.5, -0.3, 1, 0.26, 0.08);
+    p.box(-0.09, -0.3, 0.18, 0.84, 0.05, PAPER);
+    p.oval(-0.2, -0.44, 0.2, 0.12, BERRY);
+    p.oval(0.2, -0.44, 0.2, 0.12, BERRY);
   },
-  house(ctx, x, y, s, c) {
-    rrect(ctx, x - s * 0.44, y - s * 0.05, s * 0.88, s * 0.62, 4, '#fff6f1');
-    tri(ctx, x - s * 0.58, y - s * 0.02, x + s * 0.58, y - s * 0.02, x, y - s * 0.58, c);
-    rrect(ctx, x - s * 0.13, y + s * 0.14, s * 0.26, s * 0.43, 8, '#8a5a44');
-    rrect(ctx, x - s * 0.36, y + s * 0.08, s * 0.2, s * 0.2, 3, '#ffe29a');
-    rrect(ctx, x + s * 0.17, y + s * 0.08, s * 0.2, s * 0.2, 3, '#ffe29a');
-    circle(ctx, x, y - s * 0.24, s * 0.1, '#fff6f1');
+  house(p) {
+    p.box(-0.44, -0.05, 0.88, 0.62, 0.06, PAPER);
+    p.wedge([[-0.58, -0.02], [0.58, -0.02], [0, -0.58]]);
+    p.box(-0.13, 0.14, 0.26, 0.43, 0.12, '#8a5a44');
+    p.box(-0.36, 0.08, 0.2, 0.2, 0.05, '#ffe29a');
+    p.box(0.17, 0.08, 0.2, 0.2, 0.05, '#ffe29a');
+    p.dot(0, -0.24, 0.1, PAPER);
   },
-  boat(ctx, x, y, s, c) {
-    ctx.strokeStyle = '#8a5a44'; ctx.lineWidth = Math.max(2, s * 0.06);
-    ctx.beginPath(); ctx.moveTo(x, y + s * 0.18); ctx.lineTo(x, y - s * 0.62); ctx.stroke();
-    tri(ctx, x + s * 0.05, y - s * 0.6, x + s * 0.05, y + s * 0.1, x + s * 0.46, y + s * 0.1, '#fff6f1');
-    tri(ctx, x - s * 0.05, y - s * 0.48, x - s * 0.05, y + s * 0.1, x - s * 0.36, y + s * 0.1, c);
-    ctx.fillStyle = c; ctx.beginPath();
-    ctx.moveTo(x - s * 0.58, y + s * 0.18); ctx.lineTo(x + s * 0.58, y + s * 0.18);
-    ctx.lineTo(x + s * 0.38, y + s * 0.52); ctx.lineTo(x - s * 0.38, y + s * 0.52); ctx.closePath(); ctx.fill();
-    drawStar(ctx, x, y - s * 0.68, s * 0.13, '#ffc857');
+  boat(p) {
+    p.stroke([[0, 0.18], [0, -0.62]], 0.06, '#8a5a44');
+    p.wedge([[0.05, -0.6], [0.05, 0.1], [0.46, 0.1]], PAPER);
+    p.wedge([[-0.05, -0.48], [-0.05, 0.1], [-0.36, 0.1]]);
+    p.wedge([[-0.58, 0.18], [0.58, 0.18], [0.38, 0.52], [-0.38, 0.52]]);
+    p.star(0, -0.68, 0.13);
   },
-  star(ctx, x, y, s, c) {
-    drawStar(ctx, x, y, s * 0.58, c);
-    face(ctx, x, y + s * 0.05, s * 0.8);
+  star(p) {
+    p.star(0, 0, 0.58, p.colour);
+    p.face(0.05, 0.8);
   },
-  planet(ctx, x, y, s, c) {
-    ctx.strokeStyle = '#ffc857'; ctx.lineWidth = Math.max(3, s * 0.1);
-    ctx.beginPath(); ctx.ellipse(x, y + s * 0.08, s * 0.72, s * 0.24, -0.28, 0, Math.PI * 2); ctx.stroke();
-    circle(ctx, x, y, s * 0.44, c);
-    ellipse(ctx, x - s * 0.14, y - s * 0.16, s * 0.16, s * 0.1, 'rgba(255,255,255,.55)');
-    circle(ctx, x + s * 0.18, y + s * 0.14, s * 0.09, 'rgba(58,36,64,.18)');
-    face(ctx, x, y + s * 0.02, s * 0.78);
-  },
-  telescope(ctx, x, y, s, c) {
-    ctx.save(); ctx.translate(x, y - s * 0.18); ctx.rotate(-0.62);
-    rrect(ctx, -s * 0.58, -s * 0.16, s * 1.05, s * 0.32, s * 0.14, c);
-    rrect(ctx, s * 0.34, -s * 0.2, s * 0.2, s * 0.4, 4, '#ffc857');
-    ctx.restore();
-    ctx.strokeStyle = '#3a2440'; ctx.lineWidth = Math.max(2.5, s * 0.07); ctx.lineCap = 'round';
+  planet(p) {
+    const { ctx, centre, size } = p;
+    ctx.save();
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = Math.max(3, size * 0.1);
     ctx.beginPath();
-    ctx.moveTo(x, y); ctx.lineTo(x - s * 0.36, y + s * 0.62);
-    ctx.moveTo(x, y); ctx.lineTo(x + s * 0.36, y + s * 0.62);
-    ctx.moveTo(x, y); ctx.lineTo(x, y + s * 0.62); ctx.stroke();
-    circle(ctx, x, y, s * 0.1, '#ffc857');
+    ctx.ellipse(centre.x, centre.y + size * 0.08, size * 0.72, size * 0.24, -0.28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    p.dot(0, 0, 0.44);
+    p.oval(-0.14, -0.16, 0.16, 0.1, 'rgba(255,255,255,.55)');
+    p.dot(0.18, 0.14, 0.09, 'rgba(58,36,64,.18)');
+    p.face(0.02, 0.78);
   },
-  cupcake(ctx, x, y, s, c) {
-    ctx.fillStyle = '#f2a65a'; ctx.beginPath();
-    ctx.moveTo(x - s * 0.42, y + s * 0.02); ctx.lineTo(x + s * 0.42, y + s * 0.02);
-    ctx.lineTo(x + s * 0.3, y + s * 0.58); ctx.lineTo(x - s * 0.3, y + s * 0.58); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(138,90,68,.5)'; ctx.lineWidth = 2;
-    for (const dx of [-0.24, 0, 0.24]) { ctx.beginPath(); ctx.moveTo(x + dx * s, y + s * 0.06); ctx.lineTo(x + dx * s * 0.8, y + s * 0.54); ctx.stroke(); }
-    circle(ctx, x - s * 0.28, y - s * 0.06, s * 0.26, c);
-    circle(ctx, x + s * 0.28, y - s * 0.06, s * 0.26, c);
-    circle(ctx, x, y - s * 0.3, s * 0.3, c);
-    circle(ctx, x, y - s * 0.62, s * 0.13, '#e84e86');
-    ctx.strokeStyle = '#5da86e'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(x, y - s * 0.72); ctx.quadraticCurveTo(x + s * 0.12, y - s * 0.84, x + s * 0.2, y - s * 0.8); ctx.stroke();
+  telescope(p) {
+    p.stroke([[0, 0], [-0.36, 0.62]], 0.07, INK);
+    p.stroke([[0, 0], [0.36, 0.62]], 0.07, INK);
+    p.stroke([[0, 0], [0, 0.62]], 0.07, INK);
+    // Barrel angled up at the stars, drawn in a rotated frame.
+    const { ctx, centre, size } = p;
+    ctx.save();
+    ctx.translate(centre.x, centre.y - size * 0.18);
+    ctx.rotate(-0.62);
+    ctx.fillStyle = p.colour;
+    ctx.beginPath();
+    ctx.roundRect(-size * 0.58, -size * 0.16, size * 1.05, size * 0.32, size * 0.14);
+    ctx.fill();
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.roundRect(size * 0.34, -size * 0.2, size * 0.2, size * 0.4, 4);
+    ctx.fill();
+    ctx.restore();
+    p.dot(0, 0, 0.1, GOLD);
   },
-  teapot(ctx, x, y, s, c) {
-    ellipse(ctx, x, y + s * 0.12, s * 0.5, s * 0.42, c);
-    ctx.fillStyle = c; ctx.beginPath();
-    ctx.moveTo(x - s * 0.44, y); ctx.lineTo(x - s * 0.78, y - s * 0.3); ctx.lineTo(x - s * 0.66, y + s * 0.14); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = c; ctx.lineWidth = Math.max(4, s * 0.13);
-    ctx.beginPath(); ctx.arc(x + s * 0.52, y + s * 0.08, s * 0.26, -1.2, 1.2); ctx.stroke();
-    ellipse(ctx, x, y - s * 0.3, s * 0.3, s * 0.13, c);
-    circle(ctx, x, y - s * 0.44, s * 0.1, '#e84e86');
-    face(ctx, x - s * 0.04, y + s * 0.14, s * 0.8);
-  },
-  book(ctx, x, y, s, c) {
-    rrect(ctx, x - s * 0.42, y - s * 0.52, s * 0.84, s * 1.04, 6, c);
-    rrect(ctx, x - s * 0.34, y - s * 0.44, s * 0.68, s * 0.88, 4, '#fff6f1');
-    drawStar(ctx, x, y - s * 0.14, s * 0.2, '#ffc857');
-    ctx.strokeStyle = 'rgba(58,36,64,.4)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-    for (const dy of [0.16, 0.3]) { ctx.beginPath(); ctx.moveTo(x - s * 0.22, y + dy * s); ctx.lineTo(x + s * 0.22, y + dy * s); ctx.stroke(); }
-  },
-  fish(ctx, x, y, s, c) {
-    tri(ctx, x + s * 0.3, y, x + s * 0.68, y - s * 0.34, x + s * 0.68, y + s * 0.34, c);
-    ellipse(ctx, x - s * 0.05, y, s * 0.52, s * 0.36, c);
-    ellipse(ctx, x - s * 0.05, y + s * 0.12, s * 0.4, s * 0.2, 'rgba(255,255,255,.4)');
-    circle(ctx, x - s * 0.32, y - s * 0.08, s * 0.07, '#3a2440');
-    ctx.strokeStyle = 'rgba(58,36,64,.45)'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(x - s * 0.08, y, s * 0.24, -1.1, 1.1); ctx.stroke();
-    tri(ctx, x - s * 0.02, y - s * 0.3, x + s * 0.22, y - s * 0.52, x + s * 0.28, y - s * 0.24, c);
-  },
-  coral(ctx, x, y, s, c) {
-    ctx.strokeStyle = c; ctx.lineCap = 'round';
-    const branch = (bx, by, len, ang, w) => {
-      ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(bx, by);
-      const ex = bx + Math.cos(ang) * len, ey = by + Math.sin(ang) * len;
-      ctx.lineTo(ex, ey); ctx.stroke(); circle(ctx, ex, ey, w * 0.62, c);
-      return [ex, ey];
-    };
-    const [ax, ay] = branch(x, y + s * 0.55, s * 0.62, -Math.PI / 2, s * 0.17);
-    branch(ax, ay, s * 0.42, -Math.PI / 2 - 0.65, s * 0.13);
-    branch(ax, ay, s * 0.46, -Math.PI / 2 + 0.55, s * 0.13);
-    branch(x, y + s * 0.55, s * 0.44, -Math.PI / 2 - 0.95, s * 0.12);
-    branch(x, y + s * 0.55, s * 0.4, -Math.PI / 2 + 0.95, s * 0.12);
-  },
-  shell(ctx, x, y, s, c) {
-    ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y + s * 0.18, s * 0.54, s * 0.46, 0, Math.PI, 0); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 3;
-    for (const a of [-1.15, -0.6, 0, 0.6, 1.15]) {
-      ctx.beginPath(); ctx.moveTo(x, y + s * 0.2);
-      ctx.lineTo(x + Math.sin(a) * s * 0.5, y + s * 0.18 - Math.cos(a) * s * 0.44); ctx.stroke();
+  cupcake(p) {
+    p.wedge([[-0.42, 0.02], [0.42, 0.02], [0.3, 0.58], [-0.3, 0.58]], '#f2a65a');
+    for (const dx of [-0.24, 0, 0.24]) {
+      p.stroke([[dx, 0.06], [dx * 0.8, 0.54]], 0.035, 'rgba(138,90,68,.5)');
     }
-    circle(ctx, x, y - s * 0.02, s * 0.14, '#fff6f1');
-    ellipse(ctx, x, y + s * 0.24, s * 0.56, s * 0.12, c);
+    p.dot(-0.28, -0.06, 0.26);
+    p.dot(0.28, -0.06, 0.26);
+    p.dot(0, -0.3, 0.3);
+    p.dot(0, -0.62, 0.13, BERRY);
+    p.curve([0, -0.72], [0.12, -0.84], [0.2, -0.8], 0.04, '#5da86e');
   },
-  snowman(ctx, x, y, s, c) {
-    circle(ctx, x, y + s * 0.3, s * 0.42, '#ffffff');
-    circle(ctx, x, y - s * 0.28, s * 0.3, '#ffffff');
-    tri(ctx, x, y - s * 0.26, x + s * 0.34, y - s * 0.18, x, y - s * 0.14, '#ff9f45');
-    circle(ctx, x - s * 0.11, y - s * 0.38, s * 0.04, '#3a2440');
-    rrect(ctx, x - s * 0.34, y - s * 0.62, s * 0.68, s * 0.11, 4, c);
-    rrect(ctx, x - s * 0.22, y - s * 0.92, s * 0.44, s * 0.32, 4, c);
-    rrect(ctx, x - s * 0.3, y - s * 0.06, s * 0.6, s * 0.14, 6, '#e84e86');
-    circle(ctx, x, y + s * 0.24, s * 0.05, '#3a2440');
-    circle(ctx, x, y + s * 0.42, s * 0.05, '#3a2440');
+  teapot(p) {
+    p.oval(0, 0.12, 0.5, 0.42);
+    p.wedge([[-0.44, 0], [-0.78, -0.3], [-0.66, 0.14]]);
+    p.curve([0.42, -0.12], [0.86, 0.08], [0.42, 0.3], 0.13, p.colour);
+    p.oval(0, -0.3, 0.3, 0.13);
+    p.dot(0, -0.44, 0.1, BERRY);
+    p.face(0.14, 0.8);
+  },
+  book(p) {
+    p.box(-0.42, -0.52, 0.84, 1.04, 0.09);
+    p.box(-0.34, -0.44, 0.68, 0.88, 0.06, PAPER);
+    p.star(0, -0.14, 0.2);
+    for (const v of [0.16, 0.3]) {
+      p.stroke([[-0.22, v], [0.22, v]], 0.04, 'rgba(58,36,64,.4)');
+    }
+  },
+  fish(p) {
+    p.wedge([[0.3, 0], [0.68, -0.34], [0.68, 0.34]]);
+    p.oval(-0.05, 0, 0.52, 0.36);
+    p.oval(-0.05, 0.12, 0.4, 0.2, 'rgba(255,255,255,.4)');
+    p.dot(-0.32, -0.08, 0.07, INK);
+    p.curve([-0.2, -0.22], [0.08, 0], [-0.2, 0.22], 0.04, 'rgba(58,36,64,.45)');
+    p.wedge([[-0.02, -0.3], [0.22, -0.52], [0.28, -0.24]]);
+  },
+  coral(p) {
+    const limbs = [
+      [[0, 0.55], [0, -0.07], 0.17],
+      [[0, -0.07], [-0.26, -0.42], 0.13],
+      [[0, -0.07], [0.24, -0.47], 0.13],
+      [[0, 0.55], [-0.36, 0.2], 0.12],
+      [[0, 0.55], [0.34, 0.22], 0.12],
+    ];
+    for (const [from, to, width] of limbs) {
+      p.stroke([from, to], width, p.colour);
+      p.dot(to[0], to[1], width * 0.62);
+    }
+  },
+  shell(p) {
+    p.dome(0, 0.18, 0.54, 0.46);
+    for (const a of [-1.15, -0.6, 0, 0.6, 1.15]) {
+      p.stroke([[0, 0.2], [Math.sin(a) * 0.5, 0.18 - Math.cos(a) * 0.44]], 0.05, 'rgba(255,255,255,.75)');
+    }
+    p.dot(0, -0.02, 0.14, PAPER);
+    p.oval(0, 0.24, 0.56, 0.12);
+  },
+  snowman(p) {
+    p.dot(0, 0.3, 0.42, '#ffffff');
+    p.dot(0, -0.28, 0.3, '#ffffff');
+    p.wedge([[0, -0.26], [0.34, -0.18], [0, -0.14]], '#ff9f45');
+    p.dot(-0.11, -0.38, 0.04, INK);
+    p.box(-0.34, -0.62, 0.68, 0.11, 0.06);
+    p.box(-0.22, -0.92, 0.44, 0.32, 0.06);
+    p.box(-0.3, -0.06, 0.6, 0.14, 0.09, BERRY);
+    p.dot(0, 0.24, 0.05, INK);
+    p.dot(0, 0.42, 0.05, INK);
   },
 };
-export const SHAPE_KINDS = Object.keys(DRAW);
-export function drawShape(ctx, kind, x, y, size, color, accessory = null) {
-  ctx.save();
-  ctx.translate(x, y + size * 0.52);
-  ctx.fillStyle = 'rgba(58,36,64,.16)';
-  ctx.beginPath(); ctx.ellipse(0, 0, size * 0.42, size * 0.1, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  (DRAW[kind] || DRAW.mochi)(ctx, x, y, size, color);
+
+export const SHAPE_KINDS = Object.keys(PORTRAITS);
+
+// Accessories are the marks a culprit can leave behind; the same four
+// marks appear on suspect cards, so a mark found in the scene can be
+// matched against the board by eye.
+function drawAccessory(pen, accessory) {
   if (accessory === 'bow') {
-    ellipse(ctx, x - size * 0.17, y - size * 0.58, size * 0.17, size * 0.11, '#e84e86');
-    ellipse(ctx, x + size * 0.17, y - size * 0.58, size * 0.17, size * 0.11, '#e84e86');
-    circle(ctx, x, y - size * 0.58, size * 0.08, '#ffc857');
+    pen.oval(-0.17, -0.58, 0.17, 0.11, BERRY);
+    pen.oval(0.17, -0.58, 0.17, 0.11, BERRY);
+    pen.dot(0, -0.58, 0.08, GOLD);
   } else if (accessory === 'star') {
-    drawStar(ctx, x + size * 0.34, y - size * 0.52, size * 0.2, '#ffc857');
+    pen.star(0.34, -0.52, 0.2);
   } else if (accessory === 'dots') {
-    circle(ctx, x - size * 0.22, y + size * 0.18, size * 0.09, '#ffffff');
-    circle(ctx, x + size * 0.16, y + size * 0.3, size * 0.08, '#ffffff');
-    circle(ctx, x + size * 0.05, y - size * 0.05, size * 0.07, '#ffffff');
+    pen.dot(-0.22, 0.18, 0.09, '#ffffff');
+    pen.dot(0.16, 0.3, 0.08, '#ffffff');
+    pen.dot(0.05, -0.05, 0.07, '#ffffff');
   } else if (accessory === 'stripe') {
-    ctx.save(); ctx.beginPath(); ctx.arc(x, y, size * 0.5, 0, Math.PI * 2); ctx.clip();
-    rrect(ctx, x - size * 0.55, y + size * 0.08, size * 1.1, size * 0.18, 4, '#ffffff');
-    ctx.restore();
+    pen.box(-0.5, 0.08, 1, 0.18, 0.06, 'rgba(255,255,255,.92)');
   }
+}
+
+export function drawShape(ctx, kind, x, y, size, color, accessory = null) {
+  // Soft ground shadow so portraits sit in the scene instead of floating.
+  ctx.fillStyle = 'rgba(58,36,64,.16)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + size * 0.52, size * 0.42, size * 0.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const pen = makePen(ctx, x, y, size, color);
+  (PORTRAITS[kind] || PORTRAITS.mochi)(pen);
+  if (accessory) drawAccessory(pen, accessory);
 }

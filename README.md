@@ -6,7 +6,7 @@
 
 A pink mochi spot-the-difference detective game for the make.fun competition.
 
-Who Ate the Cake? Spot 504 clues. Build the case. Name the culprit.
+Blink clues. Accuse early. Name the culprit. From 4 of 7 clues you may call the culprit for an early bonus — or keep searching for certainty.
 
 MOCHI DETECTIVE AGENCY — 72 SCENES · 504 CLUES · 6 CASES · 3 SUSPECTS.
 Six cases (Who Stole the First Blossom? Who Dimmed the Harbor Lantern?
